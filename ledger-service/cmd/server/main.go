@@ -71,6 +71,7 @@ func main() {
 	handler := apphttp.NewHandler(transferService)
 
 	mux.HandleFunc("/health", handler.Health)
+	mux.HandleFunc("/transfers", handler.Transfer)
 
 	server := &http.Server{
 		Addr:              ":8080",

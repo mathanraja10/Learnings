@@ -36,24 +36,39 @@ func (r *PostgresTransferRepository) Transfer(
 		_ = tx.Rollback(ctx)
 	}()
 
-	// Lock source account.
-	from, err := lockAccount(
-		ctx,
-		tx,
-		req.FromAccountID,
-	)
-	if err != nil {
-		return fmt.Errorf("lock source account: %w", err)
+	// Deterministic Lock Ordering:
+	// Always lock accounts in lexicographical order (firstID < secondID)
+	// regardless of who is sender or receiver.
+	// This prevents AB-BA reciprocal transfer deadlocks.
+	firstID, secondID := req.FromAccountID, req.ToAccountID
+	if firstID > secondID {
+		firstID, secondID = secondID, firstID
 	}
 
-	// Lock destination account.
-	to, err := lockAccount(
-		ctx,
-		tx,
-		req.ToAccountID,
-	)
+	acc1, err := lockAccount(ctx, tx, firstID)
 	if err != nil {
-		return fmt.Errorf("lock destination account: %w", err)
+		return fmt.Errorf("lock account %s: %w", firstID, err)
+	}
+
+	acc2, err := lockAccount(ctx, tx, secondID)
+	if err != nil {
+		return fmt.Errorf("lock account %s: %w", secondID, err)
+	}
+
+	var from, to domain.Account
+	if acc1.ID == req.FromAccountID {
+		from, to = acc1, acc2
+	} else {
+		from, to = acc2, acc1
+	}
+
+	if from.Currency != to.Currency {
+		return fmt.Errorf(
+			"currency mismatch (%s vs %s): %w",
+			from.Currency,
+			to.Currency,
+			domain.ErrConflict,
+		)
 	}
 
 	if from.Balance < req.Amount {
