@@ -50,6 +50,10 @@ func setupTestDB(t *testing.T) (*PostgresStore, context.Context) {
 	}
 	t.Cleanup(func() { pgStore.Close() })
 
+	if err := EnsureSchema(ctx, pgStore.DB); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+
 	_, err = pgStore.DB.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS accounts (
 			id UUID PRIMARY KEY,

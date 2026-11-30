@@ -42,6 +42,7 @@ func TestTransferHandler(t *testing.T) {
 		handler := NewHandler(service)
 
 		req := httptest.NewRequest(http.MethodPost, "/transfers", bytes.NewBufferString("invalid json"))
+		req.Header.Set(IdempotencyKeyHeader, "key-invalid-json")
 		rec := httptest.NewRecorder()
 
 		handler.Transfer(rec, req)
@@ -66,6 +67,7 @@ func TestTransferHandler(t *testing.T) {
 			Amount:        5000,
 		})
 		req := httptest.NewRequest(http.MethodPost, "/transfers", bytes.NewReader(body))
+		req.Header.Set(IdempotencyKeyHeader, t.Name())
 		rec := httptest.NewRecorder()
 
 		handler.Transfer(rec, req)
@@ -90,6 +92,7 @@ func TestTransferHandler(t *testing.T) {
 			Amount:        500,
 		})
 		req := httptest.NewRequest(http.MethodPost, "/transfers", bytes.NewReader(body))
+		req.Header.Set(IdempotencyKeyHeader, t.Name())
 		rec := httptest.NewRecorder()
 
 		handler.Transfer(rec, req)
@@ -110,6 +113,7 @@ func TestTransferHandler(t *testing.T) {
 			Amount:        500,
 		})
 		req := httptest.NewRequest(http.MethodPost, "/transfers", bytes.NewReader(body))
+		req.Header.Set(IdempotencyKeyHeader, t.Name())
 		rec := httptest.NewRecorder()
 
 		handler.Transfer(rec, req)
@@ -129,6 +133,7 @@ func TestTransferHandler(t *testing.T) {
 			Amount:        500,
 		})
 		req := httptest.NewRequest(http.MethodPost, "/transfers", bytes.NewReader(body))
+		req.Header.Set(IdempotencyKeyHeader, t.Name())
 		rec := httptest.NewRecorder()
 
 		handler.Transfer(rec, req)

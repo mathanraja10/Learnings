@@ -1,0 +1,455 @@
+{
+  "info": {
+    "name": "ledger-service W2",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Week 2 demo requests. Server must be running: go run ./cmd/server"
+  },
+  "variable": [
+    {
+      "key": "T",
+      "value": "7d0c2a5e-4b1f-4c8e-9a3d-0e5f6a7b8c9d"
+    },
+    {
+      "key": "A",
+      "value": "a1a1a1a1-0000-4000-8000-000000000001"
+    },
+    {
+      "key": "B",
+      "value": "b2b2b2b2-0000-4000-8000-000000000002"
+    },
+    {
+      "key": "C",
+      "value": "c3c3c3c3-0000-4000-8000-000000000003"
+    },
+    {
+      "key": "cursor",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:8080/health"
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "D1 - errgroup aggregator",
+      "item": [
+        {
+          "name": "Transfer A -> B",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "postman-{{$randomInt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/transfers"
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"from_account_id\":\"{{A}}\",\"to_account_id\":\"{{B}}\",\"amount\":1000}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Transfer B -> C",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "postman-{{$randomInt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/transfers"
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"from_account_id\":\"{{B}}\",\"to_account_id\":\"{{C}}\",\"amount\":500}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Summary A,B,C",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/summary?ids={{A}},{{B}},{{C}}"
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Summary with missing account (404, siblings cancelled)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/summary?ids={{A}},ffffffff-0000-4000-8000-00000000dead"
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "D2 - webhooks",
+      "item": [
+        {
+          "name": "Transfer (triggers webhook)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "postman-{{$randomInt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/transfers"
+            },
+            "description": "Watch the server + webhook-receiver terminals for retries / delivery.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"from_account_id\":\"{{A}}\",\"to_account_id\":\"{{B}}\",\"amount\":100}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "D3 - middleware",
+      "item": [
+        {
+          "name": "Correlation ID echo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "checkout-7731"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/{{A}}/entries?limit=1"
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Panic recovery (needs ENABLE_DEBUG_ROUTES=true)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Correlation-ID",
+                "value": "panic-demo-1"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/debug/panic"
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Body too large (413)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "X-Correlation-ID",
+                "value": "postman-{{$randomInt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/transfers"
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"from_account_id\":\"{{big}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 1.1 MB body: bigger than the default 1 MiB cap (or MAX_BODY_BYTES)",
+                  "pm.variables.set(\"big\", \"x\".repeat(1100000));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rate limit hit (run 8x in Collection Runner)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/{{A}}/entries?limit=1"
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status \" + pm.response.code + \"  remaining=\" + pm.response.headers.get(\"X-RateLimit-Remaining\") + \"  retry-after=\" + (pm.response.headers.get(\"Retry-After\")||\"-\"), () => {});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Other tenant is not throttled",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "99999999-0000-4000-8000-000000000009"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/{{A}}/entries?limit=1"
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Missing / invalid tenant (400)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "acme"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/{{A}}/entries"
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "D5 - cursor pagination",
+      "item": [
+        {
+          "name": "Entries page 1",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/{{B}}/entries?limit=5"
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.collectionVariables.set(\"cursor\", j.next_cursor || \"\");",
+                  "pm.test(\"entries=\" + j.entries.length + \" has_more=\" + j.has_more, () => {});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Entries next page (click repeatedly)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/{{B}}/entries?limit=5&cursor={{cursor}}"
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.collectionVariables.set(\"cursor\", j.next_cursor || \"\");",
+                  "pm.test(\"entries=\" + j.entries.length + \" has_more=\" + j.has_more, () => {});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bad cursor (400)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/{{B}}/entries?cursor=garbage"
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Limit too big (400)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "{{T}}"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/{{B}}/entries?limit=500"
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Other tenant (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-ID",
+                "value": "99999999-0000-4000-8000-000000000009"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:8080/accounts/{{B}}/entries"
+            },
+            "description": ""
+          }
+        }
+      ]
+    }
+  ]
+}
