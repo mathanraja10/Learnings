@@ -1,0 +1,64 @@
+// Thin fetch wrapper: JSON headers + bearer token; throws ApiError carrying Laravel's 422 field errors.
+export class ApiError extends Error {
+  constructor(status, message, errors = {}) {
+    super(message);
+    this.status = status;
+    this.errors = errors; // { field: ['message'] }
+  }
+}
+
+export async function api(path, { method = 'GET', body, token, signal } = {}) {
+  const res = await fetch(`/api${path}`, {
+    method,
+    signal,
+    headers: {
+      Accept: 'application/json',
+      ...(body && { 'Content-Type': 'application/json' }),
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
+    body: body && JSON.stringify(body),
+  });
+
+  if (res.status === 204) return null;
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, json.message || `HTTP ${res.status}`, json.errors);
+  return json;
+}
+
+// helpers for the "YYYY-MM-DD HH:mm" strings the API returns
+export const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
+export const fmtDateTime = (s) =>
+  new Date(s.replace(' ', 'T')).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const fmtTime = (s) => s.slice(11, 16);
+
+// --- display helpers (API strings are "YYYY-MM-DD HH:mm" in the app's local time) ---
+const toDate = (s) => new Date(s.replace(' ', 'T'));
+export const dateParts = (s) => {
+  const d = toDate(s);
+  return {
+    mon: d.toLocaleDateString([], { month: 'short' }),
+    day: d.getDate(),
+    wk: d.toLocaleDateString([], { weekday: 'short' }),
+  };
+};
+export const time12 = (s) => toDate(s).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+export const timeRange = (a, b) => `${time12(a)} – ${time12(b)}`;
+export const nextDays = (n) =>
+  Array.from({ length: n }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() + i);
+    return { iso: d.toLocaleDateString('en-CA'), wk: d.toLocaleDateString([], { weekday: 'short' }), day: d.getDate() };
+  });
+export const monthYear = (iso) => new Date(iso + 'T00:00').toLocaleDateString([], { month: 'long', year: 'numeric' });
+
+export const dayKey = (s) => s.slice(0, 10);
+export const dayLabel = (s) => {
+  const k = dayKey(s);
+  if (k === today()) return 'Today';
+  if (k === new Date(Date.now() + 864e5).toLocaleDateString('en-CA')) return 'Tomorrow';
+  return toDate(s).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+};
+export const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
