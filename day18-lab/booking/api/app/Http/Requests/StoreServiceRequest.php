@@ -18,6 +18,7 @@ class StoreServiceRequest extends FormRequest
             'description'      => ['nullable', 'string', 'max:500'],
             'duration_minutes' => ['required', 'integer', 'min:10', 'max:480'],
             'price'            => ['required', 'integer', 'min:0', 'max:100000'],
+            'image'            => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'], // KB
             'active'           => ['sometimes', 'boolean'],
         ];
     }

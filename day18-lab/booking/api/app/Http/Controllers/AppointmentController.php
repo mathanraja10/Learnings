@@ -30,10 +30,12 @@ class AppointmentController extends Controller
             ->with(['service', 'customer', 'provider'])
             ->when($request->query('when') === 'upcoming', fn ($q) => $q->active()->upcoming()->orderBy('starts_at'))
             ->when($request->query('when') === 'past', fn ($q) => $q->where(fn ($w) => $w->where('starts_at', '<', now())->orWhere('status', 'cancelled'))->orderByDesc('starts_at'))
-            ->when(! $request->query('when'), fn ($q) => $q->orderByDesc('starts_at'))
-            ->get();
+            ->when(! $request->query('when'), fn ($q) => $q->orderByDesc('starts_at'));
 
-        return AppointmentResource::collection($appointments);
+        // ?per_page=10&page=2 returns a page plus meta; without it the full list (the UI filters client-side)
+        return AppointmentResource::collection(
+            $request->filled('per_page') ? $appointments->paginate(min($request->integer('per_page'), 50))->withQueryString() : $appointments->get()
+        );
     }
 
     public function store(BookAppointmentRequest $request)

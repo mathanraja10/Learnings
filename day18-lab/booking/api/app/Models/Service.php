@@ -11,7 +11,7 @@ class Service extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['provider_id', 'name', 'description', 'duration_minutes', 'price', 'active'];
+    protected $fillable = ['provider_id', 'name', 'description', 'image', 'duration_minutes', 'price', 'active'];
 
     protected function casts(): array
     {

@@ -1,4 +1,4 @@
-import { createContext, use, useState } from 'react';
+import { createContext, use, useState, useEffect } from 'react';
 
 // ---- icons / brand ----
 export function LogoMark({ size = 30 }) {
@@ -75,3 +75,40 @@ Tabs.Tab = ({ value, children }) => {
   );
 };
 Tabs.Panel = ({ value, children }) => (use(TabsContext).value === value ? <div role="tabpanel">{children}</div> : null);
+
+// ---- pagination + search helpers (the API returns Laravel's `meta`: current_page, last_page, total, from, to) ----
+export function useDebounced(value, ms = 350) {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}
+
+export function Pager({ meta, onPage, busy }) {
+  if (!meta || meta.last_page <= 1) return meta ? <p className="muted small pager-note">{meta.total} {meta.total === 1 ? 'result' : 'results'}</p> : null;
+  return (
+    <nav className="pager" aria-label="Pagination">
+      <span className="muted small">{meta.from}–{meta.to} of {meta.total}</span>
+      <div>
+        <button className="btn" disabled={busy || meta.current_page <= 1} onClick={() => onPage(meta.current_page - 1)}>Previous</button>
+        <span className="pager-page" aria-current="page">Page {meta.current_page} of {meta.last_page}</span>
+        <button className="btn" disabled={busy || meta.current_page >= meta.last_page} onClick={() => onPage(meta.current_page + 1)}>Next</button>
+      </div>
+    </nav>
+  );
+}
+
+// the service's uploaded photo, or a tinted initial when it has none
+export function ServiceVisual({ service }) {
+  if (service.image_url) return <img className="svc-photo" src={service.image_url} alt="" loading="lazy" />;
+  return <div className={`svc-icon tint-${tintOf(service.name)}`} aria-hidden="true">{service.name[0]}</div>;
+}
+
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+export const MAX_IMAGE_MB = 2;
+// client-side check mirrors the server rule so people get feedback before uploading
+export function checkImage(file) {
+  if (!file) return null;
+  if (!IMAGE_TYPES.includes(file.type)) return 'Use a JPG, PNG or WebP image.';
+  if (file.size > MAX_IMAGE_MB * 1024 * 1024) return `The image must be under ${MAX_IMAGE_MB} MB.`;
+  return null;
+}

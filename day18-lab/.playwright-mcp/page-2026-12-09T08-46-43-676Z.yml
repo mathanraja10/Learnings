@@ -1,0 +1,26 @@
+- generic [ref=e3]:
+  - generic [aria-hidden] [ref=e4]:
+    - generic [ref=e5]: BookEasy
+    - generic [ref=e12]:
+      - heading [level=1] [ref=e13]: Pick a service. Pick a time. You're booked.
+      - paragraph [ref=e14]: See open times as they are, move or cancel whenever plans change, and get a reminder before you go.
+    - generic [ref=e15]:
+      - generic [ref=e16]: 9:00 am
+      - generic [ref=e17]: 9:30 am
+      - generic [ref=e18]: 10:00 am
+      - generic [ref=e19]: 10:30 am
+      - generic [ref=e20]: 11:00 am
+  - generic [ref=e22]:
+    - heading "Welcome back" [level=2] [ref=e23]
+    - paragraph [ref=e24]: Log in to manage your appointments.
+    - generic [ref=e25]:
+      - generic [ref=e26]: Email
+      - textbox "Email" [ref=e27]
+    - generic [ref=e28]:
+      - generic [ref=e29]: Password
+      - textbox "Password" [ref=e30]
+    - button "Log in" [ref=e31] [cursor=pointer]
+    - paragraph [ref=e32]:
+      - text: New to BookEasy?
+      - button "Create an account" [ref=e33] [cursor=pointer]
+    - paragraph [ref=e34]: "Demo accounts: customer@example.com or provider@example.com, password “password”."

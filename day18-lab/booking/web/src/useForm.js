@@ -27,6 +27,12 @@ export function useForm({ initial, validate, onSubmit, resetOnSuccess = true }) 
     'aria-invalid': !!errors[name],
   });
 
+  // for values that are not plain text inputs (e.g. a chosen File)
+  const setValue = (name, value) => {
+    setValues((v) => ({ ...v, [name]: value }));
+    setServerErrors((s) => ({ ...s, [name]: undefined, form: undefined }));
+  };
+
   async function handleSubmit(e) {
     e.preventDefault();
     setTouched(Object.fromEntries(Object.keys(values).map((k) => [k, true])));
@@ -48,5 +54,5 @@ export function useForm({ initial, validate, onSubmit, resetOnSuccess = true }) 
     }
   }
 
-  return { values, errors, field, handleSubmit, submitting };
+  return { values, errors, field, setValue, handleSubmit, submitting };
 }

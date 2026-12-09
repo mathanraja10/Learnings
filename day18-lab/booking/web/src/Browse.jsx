@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { api, fmtDateTime } from './api';
-import { DataList, ServiceChips, tintOf } from './ui';
+import { DataList, ServiceChips, ServiceVisual, Pager, useDebounced } from './ui';
 import { SlotPicker } from './SlotPicker';
 
 function BookingPanel({ service, onBook, onClose }) {
@@ -32,25 +32,46 @@ function BookingPanel({ service, onBook, onClose }) {
 }
 
 export function Browse({ onBook }) {
-  const [services, setServices] = useState(null);
+  const [result, setResult] = useState(null);   // { data, meta } — meta comes from Laravel's paginator
   const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const term = useDebounced(search.trim());       // wait for a pause in typing before calling the API
+
+  useEffect(() => { setPage(1); }, [term]);
 
   useEffect(() => {
-    api('/services').then((r) => setServices(r.data)).catch((e) => setError(e.message));
-  }, []);
+    const controller = new AbortController();      // a slow older response must not overwrite a newer one
+    setLoading(true);
+    api(`/services?per_page=5&page=${page}&search=${encodeURIComponent(term)}`, { signal: controller.signal })
+      .then((r) => { setResult(r); setError(null); setLoading(false); })
+      .catch((e) => { if (e.name !== 'AbortError') { setError(e.message); setLoading(false); } });
+    return () => controller.abort();
+  }, [page, term]);
 
   if (error) return <p className="notice bad">{error}</p>;
-  if (!services) return <p className="muted">Loading services…</p>;
+  if (!result) return <p className="muted">Loading services…</p>;
 
+  return (
+    <div className={loading ? 'stack is-loading' : 'stack'}>
+      <input className="search" type="search" placeholder="Search services" aria-label="Search services" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <ServiceList services={result.data} openId={openId} setOpenId={setOpenId} onBook={onBook} term={term} />
+      <Pager meta={result.meta} busy={loading} onPage={(p) => { setOpenId(null); setPage(p); }} />
+    </div>
+  );
+}
+
+function ServiceList({ services, openId, setOpenId, onBook, term }) {
   return (
     <DataList
       items={services}
-      empty="No services are open for booking yet. Check back soon."
+      empty={term ? `No services match "${term}".` : 'No services are open for booking yet. Check back soon.'}
       renderItem={(s) => (
         <article className={`svc ${openId === s.id ? 'open' : ''}`}>
           <div className="svc-row">
-            <div className={`svc-icon tint-${tintOf(s.name)}`} aria-hidden="true">{s.name[0]}</div>
+            <ServiceVisual service={s} />
             <div className="svc-main">
               <h3>{s.name}</h3>
               {s.description && <p className="muted">{s.description}</p>}

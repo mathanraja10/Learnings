@@ -23,6 +23,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/services', [ServiceController::class, 'store']);
     Route::put('/services/{service}', [ServiceController::class, 'update']);
     Route::delete('/services/{service}', [ServiceController::class, 'destroy']);
+    Route::post('/services/{service}/image', [ServiceController::class, 'uploadImage']);
+    Route::delete('/services/{service}/image', [ServiceController::class, 'removeImage']);
     Route::get('/availability', [AvailabilityController::class, 'index']);
     Route::put('/availability', [AvailabilityController::class, 'update']);
 

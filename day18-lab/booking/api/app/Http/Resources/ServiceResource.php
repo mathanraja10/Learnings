@@ -15,6 +15,7 @@ class ServiceResource extends JsonResource
             'description' => $this->description,
             'duration_minutes' => $this->duration_minutes,
             'price' => $this->price,
+            'image_url' => $this->image ? asset('storage/'.$this->image) : null,
             'active' => $this->active,
             'provider_id' => $this->provider_id,
             'provider' => $this->whenLoaded('provider', fn () => $this->provider->name),

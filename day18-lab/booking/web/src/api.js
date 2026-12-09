@@ -7,17 +7,29 @@ export class ApiError extends Error {
   }
 }
 
+// Laravel lives on another origin in development (VITE_API_URL), so the browser enforces CORS.
+// Empty string = same origin (e.g. behind a reverse proxy in production).
+const BASE = import.meta.env.VITE_API_URL ?? '';
+
 export async function api(path, { method = 'GET', body, token, signal } = {}) {
-  const res = await fetch(`/api${path}`, {
-    method,
-    signal,
-    headers: {
-      Accept: 'application/json',
-      ...(body && { 'Content-Type': 'application/json' }),
-      ...(token && { Authorization: `Bearer ${token}` }),
-    },
-    body: body && JSON.stringify(body),
-  });
+  const isForm = body instanceof FormData; // file upload: let the browser set multipart/form-data + boundary
+  let res;
+  try {
+    res = await fetch(`${BASE}/api${path}`, {
+      method,
+      signal,
+      headers: {
+        Accept: 'application/json',
+        ...(body && !isForm && { 'Content-Type': 'application/json' }),
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      body: body && (isForm ? body : JSON.stringify(body)),
+    });
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    // fetch only rejects on network failure — a blocked CORS request lands here too
+    throw new ApiError(0, 'Cannot reach the server. Check that the API is running and allows this origin (CORS).');
+  }
 
   if (res.status === 204) return null;
   const json = await res.json().catch(() => ({}));
