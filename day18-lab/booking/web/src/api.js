@@ -74,3 +74,13 @@ export const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 };
+
+// "in 25 minutes", "in 3 hours", "tomorrow", "in 4 days" for the next-appointment card
+export const until = (s) => {
+  const mins = Math.round((new Date(s.replace(' ', 'T')) - new Date()) / 60000);
+  if (mins <= 0) return 'now';
+  if (mins < 60) return `in ${mins} min`;
+  if (mins < 60 * 24) { const h = Math.round(mins / 60); return `in ${h} ${h === 1 ? 'hour' : 'hours'}`; }
+  const d = Math.round(mins / 1440);
+  return d === 1 ? 'tomorrow' : `in ${d} days`;
+};

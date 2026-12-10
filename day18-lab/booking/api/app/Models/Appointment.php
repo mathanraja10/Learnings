@@ -11,7 +11,7 @@ class Appointment extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['customer_id', 'provider_id', 'service_id', 'starts_at', 'ends_at', 'status', 'reminder_sent_at'];
+    protected $fillable = ['customer_id', 'provider_id', 'service_id', 'starts_at', 'ends_at', 'status', 'notes', 'rating', 'review', 'reminder_sent_at'];
 
     protected function casts(): array
     {

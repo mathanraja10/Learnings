@@ -1,4 +1,5 @@
-import { createContext, use, useState, useEffect } from 'react';
+import { createContext, use, useState, useEffect, useRef } from 'react';
+import { Icon } from './icons';
 
 // ---- icons / brand ----
 export function LogoMark({ size = 30 }) {
@@ -31,9 +32,9 @@ export function Card({ children, className = '' }) {
 }
 
 // render prop list with an empty state that tells people what to do next
-export function DataList({ items, renderItem, empty = 'Nothing here yet.' }) {
+export function DataList({ items, renderItem, empty = 'Nothing here yet.', grid = false }) {
   if (!items.length) return <div className="empty">{empty}</div>;
-  return <div className="list">{items.map((i) => <div key={i.id}>{renderItem(i)}</div>)}</div>;
+  return <div className={grid ? 'svc-grid' : 'list'}>{items.map((i) => <div key={i.id}>{renderItem(i)}</div>)}</div>;
 }
 
 export function Field({ label, error, children }) {
@@ -52,6 +53,7 @@ export function ServiceChips({ service }) {
     <div className="chips">
       <span className="chip">{service.duration_minutes} min</span>
       <span className="chip">₹{service.price}</span>
+      {service.reviews > 0 && <span className="chip chip-star" title={`${service.reviews} ${service.reviews === 1 ? 'review' : 'reviews'}`}>★ {service.rating} <small>({service.reviews})</small></span>}
       {service.provider && <span className="chip chip-soft">{service.provider}</span>}
     </div>
   );
@@ -111,4 +113,44 @@ export function checkImage(file) {
   if (!IMAGE_TYPES.includes(file.type)) return 'Use a JPG, PNG or WebP image.';
   if (file.size > MAX_IMAGE_MB * 1024 * 1024) return `The image must be under ${MAX_IMAGE_MB} MB.`;
   return null;
+}
+
+// Five tappable stars. `value` 0 = none chosen. Radio semantics so keyboard + screen readers work.
+export function Stars({ value, onChange, readOnly = false, label = 'Rating' }) {
+  return (
+    <div className={readOnly ? 'stars ro' : 'stars'} role={readOnly ? 'img' : 'radiogroup'} aria-label={readOnly ? `${label}: ${value} out of 5` : label}>
+      {[1, 2, 3, 4, 5].map((n) => readOnly
+        ? <span key={n} className={n <= value ? 'on' : ''} aria-hidden="true">★</span>
+        : <button type="button" key={n} role="radio" aria-checked={n === value} aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`} className={n <= value ? 'on' : ''} onClick={() => onChange(n)}>★</button>)}
+    </div>
+  );
+}
+
+// Service picture for a card: the uploaded photo, or a tinted block with a big initial
+export function ServiceCover({ service }) {
+  if (service.image_url) return <img className="cover" src={service.image_url} alt="" loading="lazy" />;
+  return <div className={`cover cover-${tintOf(service.name)}`} aria-hidden="true"><span>{service.name[0]}</span></div>;
+}
+
+// Slide-over dialog (bottom sheet on phones). Esc or a click outside closes it; focus returns to where it came from.
+export function Drawer({ open, onClose, title, children }) {
+  const panel = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement;
+    panel.current?.focus();
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; before?.focus?.(); };
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={panel}>
+        <button className="icon-btn drawer-close" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        {children}
+      </aside>
+    </div>
+  );
 }

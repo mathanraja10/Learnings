@@ -1,0 +1,98 @@
+# Production-style deploy on the shared LAN server (/opt/apps/booking):
+#   - images come from GHCR (built and pushed by CI), nothing is built on the server
+#   - MySQL is the shared `mysql` container (deploy/shared-mysql), NOT part of this stack
+#   - the shared nginx reaches `booking-web` through the proxy network
+# Service names are prefixed with `booking-` because the shared networks hold other projects' containers too.
+#   docker compose -f docker-compose.server.yml --env-file .env.server up -d --wait
+name: booking
+
+x-api: &api
+  image: ${IMAGE_API:?set IMAGE_API (ghcr.io/<owner>/booking-api:<tag>)}
+  restart: unless-stopped
+  healthcheck: { disable: true }
+  networks: [default, db]
+  environment: &api-env
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_KEY: ${APP_KEY:?set APP_KEY}
+    APP_URL: ${APP_URL:?set APP_URL}
+    APP_TIMEZONE: ${APP_TIMEZONE:-UTC}
+    DB_CONNECTION: mysql
+    DB_HOST: ${DB_HOST:-mysql}
+    DB_PORT: 3306
+    DB_DATABASE: ${DB_DATABASE:-booking}
+    DB_USERNAME: ${DB_USERNAME:-booking}
+    DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    QUEUE_CONNECTION: database
+    CACHE_STORE: database
+    SESSION_DRIVER: database
+    MAIL_MAILER: log
+    LOG_CHANNEL: stderr
+    BROADCAST_CONNECTION: reverb
+    REVERB_APP_ID: booking
+    REVERB_APP_KEY: ${REVERB_APP_KEY:-booking-staging-key}
+    REVERB_APP_SECRET: ${REVERB_APP_SECRET:?set REVERB_APP_SECRET}
+    REVERB_HOST: booking-reverb
+    REVERB_PORT: 8080
+    REVERB_SCHEME: http
+    REVERB_SERVER_HOST: 0.0.0.0
+    REVERB_SERVER_PORT: 8080
+  volumes:
+    - uploads:/var/www/html/storage/app/public
+
+services:
+  booking-api:
+    <<: *api
+    environment:
+      <<: *api-env
+      RUN_MIGRATIONS: "true"
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost/up || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+
+  booking-worker:
+    <<: *api
+    command: php artisan queue:work --sleep=1 --tries=3 --max-time=3600
+    depends_on:
+      booking-api: { condition: service_healthy }
+
+  booking-reverb:
+    <<: *api
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    depends_on:                  # Reverb reads the cache table, so wait until the api has migrated
+      booking-api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 8080) ? 0 : 1);'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  booking-scheduler:
+    <<: *api
+    command: php artisan schedule:work
+    depends_on:
+      booking-api: { condition: service_healthy }
+
+  booking-web:
+    image: ${IMAGE_WEB:?set IMAGE_WEB (ghcr.io/<owner>/booking-web:<tag>)}
+    container_name: booking-web          # the shared nginx proxies to this name (deploy/booking.conf)
+    restart: unless-stopped
+    networks: [default, proxy]
+    depends_on:
+      booking-api: { condition: service_healthy }
+      booking-reverb: { condition: service_healthy }
+
+volumes:
+  uploads:
+
+networks:
+  proxy:
+    name: ${PROXY_NETWORK:-nginx_default}
+    external: true
+  db:
+    name: ${DB_NETWORK:-mysql-db}
+    external: true

@@ -2,15 +2,26 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from './api';
 import { useAuth } from './AuthContext';
 import { BellIcon } from './ui';
+import { useChannelEvent } from './realtime';
 
-// Bell with unread count. Polls every 30s, so reminders produced by the Laravel scheduler show up.
+// Bell with unread count. Updates instantly over the socket; still polls every 30s because scheduler reminders have no socket event.
 export function Notifications() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
   const box = useRef();
 
   const load = useCallback(() => api('/notifications', { token }).then((r) => setItems(r.data)).catch(() => {}), [token]);
+
+  // A booking / change just happened. The socket event is instant, but the notification row is written by the queue
+  // worker a moment later, so refetch now and again shortly after to catch it.
+  const timers = useRef([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  useChannelEvent(`App.Models.User.${user.id}`, 'appointment.changed', () => {
+    load();
+    timers.current.forEach(clearTimeout);
+    timers.current = [1500, 4000].map((ms) => setTimeout(load, ms));
+  }, { priv: true });
 
   useEffect(() => {
     load();

@@ -1,0 +1,145 @@
+name: booking
+
+on:
+  push:
+    branches: [main]
+    paths: ['day18-lab/booking/**', '.github/workflows/booking.yml']
+  pull_request:
+    paths: ['day18-lab/booking/**', '.github/workflows/booking.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: booking-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP: day18-lab/booking
+  REGISTRY: ghcr.io
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: day18-lab/booking/api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.3', extensions: pdo_sqlite }
+      - run: composer install --no-interaction --prefer-dist
+      - run: cp .env.example .env && php artisan key:generate
+      - run: php artisan test
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: api-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.3', extensions: pdo_sqlite }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: 'day18-lab/booking/*/package-lock.json' }
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: day18-lab/booking/api
+      - run: npm ci
+        working-directory: day18-lab/booking/web
+      - run: npm ci
+        working-directory: day18-lab/booking/e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: day18-lab/booking/e2e
+      # Playwright boots Laravel (SQLite) + Vite itself, see e2e/playwright.config.js
+      - run: npx playwright test
+        working-directory: day18-lab/booking/e2e
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report
+          path: |
+            day18-lab/booking/e2e/playwright-report
+            day18-lab/booking/e2e/test-results
+          retention-days: 7
+
+  # Builds the real images, starts the full stack (MySQL + worker + nginx) and runs the smoke tests against it.
+  container-smoke:
+    runs-on: ubuntu-latest
+    needs: api-tests
+    defaults: { run: { working-directory: day18-lab/booking } }
+    env:
+      DB_PASSWORD: ci-only-password
+      REVERB_APP_SECRET: ci-only-secret
+      SEED_DEMO_DATA: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - run: docker compose -f docker-compose.staging.yml up -d --build --wait --wait-timeout 240
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: day18-lab/booking/e2e
+      - run: npx playwright test --grep @smoke
+        working-directory: day18-lab/booking/e2e
+        env: { BASE_URL: 'http://localhost:8080' }
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.staging.yml logs --no-color --tail 200
+      - run: docker compose -f docker-compose.staging.yml down -v
+        if: always()
+
+  publish-images:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [e2e, container-smoke]
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    outputs:
+      api: ${{ steps.names.outputs.api }}
+      web: ${{ steps.names.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: names
+        run: |
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "api=$REGISTRY/$owner/booking-api:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "web=$REGISTRY/$owner/booking-web:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - uses: docker/build-push-action@v6
+        with: { context: day18-lab/booking/api, push: true, tags: '${{ steps.names.outputs.api }}' }
+      - uses: docker/build-push-action@v6
+        with: { context: day18-lab/booking/web, push: true, tags: '${{ steps.names.outputs.web }}', build-args: 'VITE_REVERB_KEY=${{ vars.REVERB_APP_KEY || ''booking-staging-key'' }}' }
+
+  deploy-staging:
+    needs: publish-images
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_URL }}
+    env:
+      HAS_STAGING: ${{ secrets.STAGING_SSH_KEY != '' && vars.STAGING_URL != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when staging is not configured
+        if: env.HAS_STAGING != 'true'
+        run: echo "::notice::Set secret STAGING_SSH_KEY and variable STAGING_URL (plus STAGING_HOST, STAGING_USER) to enable deployment."
+      - name: Copy compose file
+        if: env.HAS_STAGING == 'true'
+        run: |
+          mkdir -p ~/.ssh && install -m 600 /dev/null key && printf '%s\n' "${{ secrets.STAGING_SSH_KEY }}" > key
+          ssh-keyscan -H "${{ vars.STAGING_HOST }}" >> ~/.ssh/known_hosts
+          ssh -i key "${{ vars.STAGING_USER }}@${{ vars.STAGING_HOST }}" "mkdir -p ~/booking"
+          scp -i key $APP/docker-compose.staging.yml "${{ vars.STAGING_USER }}@${{ vars.STAGING_HOST }}:~/booking/docker-compose.staging.yml"
+      - name: Pull and restart
+        if: env.HAS_STAGING == 'true'
+        run: |
+          ssh -i key "${{ vars.STAGING_USER }}@${{ vars.STAGING_HOST }}" \
+            "cd ~/booking && IMAGE_API='${{ needs.publish-images.outputs.api }}' IMAGE_WEB='${{ needs.publish-images.outputs.web }}' \
+             docker compose -f docker-compose.staging.yml --env-file .env.staging pull && \
+             IMAGE_API='${{ needs.publish-images.outputs.api }}' IMAGE_WEB='${{ needs.publish-images.outputs.web }}' \
+             docker compose -f docker-compose.staging.yml --env-file .env.staging up -d --wait --remove-orphans"
+      - uses: actions/setup-node@v4
+        if: env.HAS_STAGING == 'true'
+        with: { node-version: 22 }
+      - name: Verify the deployment with the smoke tests
+        if: env.HAS_STAGING == 'true'
+        working-directory: day18-lab/booking/e2e
+        env: { BASE_URL: '${{ vars.STAGING_URL }}' }
+        run: |
+          npm ci && npx playwright install --with-deps chromium
+          npx playwright test --grep @smoke

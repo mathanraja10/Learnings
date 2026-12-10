@@ -5,6 +5,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AvailabilityController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ServiceController;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Route;
 
 // public
@@ -32,7 +33,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/appointments', [AppointmentController::class, 'index']);
     Route::post('/appointments', [AppointmentController::class, 'store']);
     Route::patch('/appointments/{appointment}', [AppointmentController::class, 'update']);
+    Route::post('/appointments/{appointment}/review', [AppointmentController::class, 'review']);
     Route::post('/appointments/{appointment}/cancel', [AppointmentController::class, 'cancel']);
+
+    // Reverb private channels authorise here with the same bearer token
+    Broadcast::routes(['middleware' => ['auth:sanctum']]);
 
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::post('/notifications/read', [NotificationController::class, 'markAllRead']);

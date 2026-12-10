@@ -1,0 +1,33 @@
+# Shared MySQL for every project on the server (same pattern as /opt/apps/postgres).
+#   docker network create mysql-db        # once
+#   cp .env.example .env && nano .env
+#   docker compose up -d
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: mysql
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      - mysql-db
+
+volumes:
+  mysql_data:
+
+networks:
+  mysql-db:
+    external: true

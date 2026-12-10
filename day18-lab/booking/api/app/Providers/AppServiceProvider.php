@@ -19,6 +19,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // private-channel rules (who may listen to App.Models.User.{id})
+        require base_path('routes/channels.php');
         //
     }
 }

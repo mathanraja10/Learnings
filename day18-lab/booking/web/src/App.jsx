@@ -1,86 +1,116 @@
+import { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
 import { AuthPage } from './AuthPage';
 import { Browse } from './Browse';
-import { AppointmentList, Ticket } from './AppointmentList';
+import { AppointmentList } from './AppointmentList';
 import { ServicesManager } from './ServicesManager';
 import { AvailabilityEditor } from './AvailabilityEditor';
 import { Notifications } from './Notifications';
+import { RealtimeProvider, LiveStatus } from './realtime';
+import { ThemeToggle } from './ThemeToggle';
+import { StatCard, TodayTimeline, WeekBars, NextAppointment } from './Dashboard';
+import { Icon } from './icons';
 import { useAppointments } from './useAppointments';
-import { Tabs, LogoMark, initials } from './ui';
-import { greeting, time12, dayKey, today } from './api';
+import { LogoMark, initials } from './ui';
+import { greeting, dayKey, today } from './api';
 
-// Layout: header + children (composition)
-function Shell({ children }) {
-  const { user, logout } = useAuth();
-  return (
-    <>
-      <header className="top">
-        <div className="top-inner">
-          <div className="brand"><LogoMark /><span>BookEasy</span></div>
-          <div className="who">
-            <Notifications />
-            <div className="me">
-              <span className="avatar" aria-hidden="true">{initials(user.name)}</span>
-              <span className="me-text"><b>{user.name}</b><small>{user.role === 'provider' ? 'Provider' : 'Customer'}</small></span>
-            </div>
-            <button className="btn btn-ghost" onClick={logout}>Log out</button>
-          </div>
-        </div>
-      </header>
-      <main className="page">{children}</main>
-    </>
-  );
+const NAV = {
+  customer: [['discover', 'Discover', 'discover'], ['appointments', 'Appointments', 'calendar']],
+  provider: [['overview', 'Overview', 'overview'], ['appointments', 'Appointments', 'calendar'], ['services', 'Services', 'services'], ['hours', 'Availability', 'hours']],
+};
+
+// The current screen lives in the URL hash (#/appointments) so reload and back/forward keep your place.
+function useView(role) {
+  const views = NAV[role].map((n) => n[0]);
+  const read = () => { const v = location.hash.replace('#/', ''); return views.includes(v) ? v : views[0]; };
+  const [view, setView] = useState(read);
+  useEffect(() => { const on = () => setView(read()); window.addEventListener('hashchange', on); return () => window.removeEventListener('hashchange', on); }, []);
+  return view;
 }
 
 const upcomingOf = (list) => list.filter((a) => a.is_upcoming).sort((x, y) => x.starts_at.localeCompare(y.starts_at));
+const firstName = (name) => name.replace(/^(Dr|Mr|Mrs|Ms)\.?\s+/i, '').split(' ')[0];
 
-function Welcome({ line, children }) {
+// Layout: sidebar (bottom bar on phones) + top bar + the screen (composition via children)
+function Shell({ view, badge, children }) {
+  const { user, logout } = useAuth();
+  const items = NAV[user.role];
+  const title = items.find((n) => n[0] === view)[1];
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand brand-side"><LogoMark /><span>BookEasy</span></div>
+        <nav className="nav" aria-label="Main">
+          {items.map(([id, label, icon]) => (
+            <a key={id} href={`#/${id}`} className={id === view ? 'nav-item on' : 'nav-item'} aria-current={id === view ? 'page' : undefined}>
+              <Icon name={icon} /><span>{label}</span>
+              {id === 'appointments' && badge > 0 && <b className="nav-badge">{badge}</b>}
+            </a>
+          ))}
+        </nav>
+        <div className="side-user">
+          <span className="avatar" aria-hidden="true">{initials(user.name)}</span>
+          <span className="me-text"><b>{user.name}</b><small>{user.role === 'provider' ? 'Provider' : 'Customer'}</small></span>
+          <button className="icon-btn" onClick={logout} aria-label="Log out" title="Log out"><Icon name="logout" /></button>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header className="topbar">
+          <div className="brand brand-top"><LogoMark size={28} /></div>
+          <h1>{title}</h1>
+          <div className="top-tools">
+            <LiveStatus />
+            <ThemeToggle />
+            <Notifications />
+            <button className="btn btn-ghost logout-top" onClick={logout}>Log out</button>
+          </div>
+        </header>
+        <main className="content" key={view}>{children}</main>
+      </div>
+    </div>
+  );
+}
+
+function Hero({ line, children }) {
   const { user } = useAuth();
   return (
-    <section className="welcome">
-      <h2>{greeting()}, {user.name.replace(/^(Dr|Mr|Mrs|Ms)\.?\s+/i, '').split(' ')[0]}</h2>
-      <p className="muted">{line}</p>
+    <section className="hero">
+      <div className="hero-text">
+        <h2>{greeting()}, {firstName(user.name)}</h2>
+        <p>{line}</p>
+      </div>
       {children}
     </section>
   );
 }
 
-function CustomerHome() {
+function CustomerApp() {
   const { token } = useAuth();
-  const { data, loading, error, book, cancel, reschedule } = useAppointments(token);
-
+  const view = useView('customer');
+  const { data, loading, error, book, cancel, reschedule, review } = useAppointments(token);
   const upcoming = upcomingOf(data);
-  const next = upcoming[0];
 
   return (
-    <>
-    <Welcome line={next ? `You have ${upcoming.length} upcoming ${upcoming.length === 1 ? 'appointment' : 'appointments'}.` : 'Nothing booked yet. Pick a service to get started.'} />
-    <Tabs defaultValue="book">
-      <Tabs.List>
-        <Tabs.Tab value="book">Book a service</Tabs.Tab>
-        <Tabs.Tab value="mine">My appointments</Tabs.Tab>
-      </Tabs.List>
-      <Tabs.Panel value="book">
-        {next && (
-          <div className="nextup">
-            <h4>Your next appointment</h4>
-            <Ticket a={next} role="customer" onCancel={cancel} onReschedule={reschedule} />
-          </div>
-        )}
-        <h4 className="section-title">Services</h4>
-        <Browse onBook={book} />
-      </Tabs.Panel>
-      <Tabs.Panel value="mine">
-        {loading ? <p className="muted">Loading…</p> : error ? <p className="notice bad">{error.message}</p> :
-          <AppointmentList appointments={data} role="customer" onCancel={cancel} onReschedule={reschedule} />}
-      </Tabs.Panel>
-    </Tabs>
-    </>
+    <Shell view={view} badge={upcoming.length}>
+      {view === 'discover' && (
+        <>
+          <Hero line={upcoming.length ? `You have ${upcoming.length} upcoming ${upcoming.length === 1 ? 'appointment' : 'appointments'}.` : 'Find a service and book a time that suits you.'}>
+            <NextAppointment a={upcoming[0]} />
+          </Hero>
+          <h3 className="section-title">Book a service</h3>
+          <Browse onBook={book} />
+        </>
+      )}
+      {view === 'appointments' && (loading ? <p className="muted">Loading…</p> : error ? <p className="notice bad">{error.message}</p> :
+        <AppointmentList appointments={data} role="customer" onCancel={cancel} onReschedule={reschedule} onReview={review} />)}
+    </Shell>
   );
 }
 
-function ProviderHome() {
+function ProviderApp() {
   const { token } = useAuth();
+  const view = useView('provider');
   const { data, loading, error, cancel } = useAppointments(token);
   const upcoming = upcomingOf(data);
   const todays = upcoming.filter((a) => dayKey(a.starts_at) === today());
@@ -88,47 +118,33 @@ function ProviderHome() {
   const thisWeek = upcoming.filter((a) => dayKey(a.starts_at) <= weekEnd);
 
   return (
-    <>
-    <Welcome line={todays.length ? `You have ${todays.length} ${todays.length === 1 ? 'appointment' : 'appointments'} left today.` : 'No more appointments today.'}>
-      <div className="stats">
-        <div className="stat"><b>{todays.length}</b><span>left today</span></div>
-        <div className="stat"><b>{thisWeek.length}</b><span>in the next 7 days</span></div>
-        <div className="stat"><b>{upcoming.length}</b><span>upcoming in total</span></div>
-      </div>
-      {todays.length > 0 && (
-        <div className="today">
-          <h4>Today's schedule</h4>
-          {todays.map((a) => (
-            <div key={a.id} className="today-row">
-              <b>{time12(a.starts_at)}</b>
-              <span>{a.customer}</span>
-              <span className="muted">{a.service?.name}</span>
-            </div>
-          ))}
-        </div>
+    <Shell view={view} badge={upcoming.length}>
+      {view === 'overview' && (
+        <>
+          <Hero line={todays.length ? `You have ${todays.length} ${todays.length === 1 ? 'appointment' : 'appointments'} left today.` : 'No more appointments today.'} />
+          <div className="statcards">
+            <StatCard icon="clock" value={todays.length} label="left today" />
+            <StatCard icon="calendar" value={thisWeek.length} label="in the next 7 days" tone="indigo" />
+            <StatCard icon="users" value={upcoming.length} label="upcoming in total" tone="amber" />
+          </div>
+          <div className="split">
+            <TodayTimeline appointments={data} />
+            <WeekBars appointments={data} />
+          </div>
+        </>
       )}
-    </Welcome>
-    <Tabs defaultValue="appointments">
-      <Tabs.List>
-        <Tabs.Tab value="appointments">Appointments</Tabs.Tab>
-        <Tabs.Tab value="services">My services</Tabs.Tab>
-        <Tabs.Tab value="hours">Availability</Tabs.Tab>
-      </Tabs.List>
-      <Tabs.Panel value="appointments">
-        {loading ? <p className="muted">Loading…</p> : error ? <p className="notice bad">{error.message}</p> :
-          <AppointmentList appointments={data} role="provider" onCancel={cancel} />}
-      </Tabs.Panel>
-      <Tabs.Panel value="services"><ServicesManager /></Tabs.Panel>
-      <Tabs.Panel value="hours"><AvailabilityEditor /></Tabs.Panel>
-    </Tabs>
-    </>
+      {view === 'appointments' && (loading ? <p className="muted">Loading…</p> : error ? <p className="notice bad">{error.message}</p> :
+        <AppointmentList appointments={data} role="provider" onCancel={cancel} />)}
+      {view === 'services' && <ServicesManager />}
+      {view === 'hours' && <AvailabilityEditor />}
+    </Shell>
   );
 }
 
 function Home() {
   const { user } = useAuth();
   if (!user) return <AuthPage />;
-  return <Shell>{user.role === 'provider' ? <ProviderHome /> : <CustomerHome />}</Shell>;
+  return <RealtimeProvider>{user.role === 'provider' ? <ProviderApp /> : <CustomerApp />}</RealtimeProvider>;
 }
 
 export default function App() {

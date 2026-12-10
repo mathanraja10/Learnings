@@ -1,0 +1,109 @@
+# Staging stack: nginx(+React) -> Laravel (Apache/PHP) -> MySQL, plus Reverb (WebSockets), the queue worker and the scheduler.
+#   docker compose -f docker-compose.staging.yml --env-file .env.staging up -d --build
+# IMAGE_API / IMAGE_WEB point at registry images when deploying; without them it builds locally.
+name: booking-staging
+
+x-api: &api
+  image: ${IMAGE_API:-booking-api:local}
+  build: ./api
+  restart: unless-stopped
+  healthcheck: { disable: true }   # the image's Apache check only applies to the `api` service below
+  environment: &api-env
+    APP_ENV: staging
+    APP_DEBUG: "false"
+    APP_KEY: ${APP_KEY:?set APP_KEY}
+    APP_URL: ${APP_URL:-http://localhost:8080}
+    DB_CONNECTION: mysql
+    DB_HOST: db
+    DB_PORT: 3306
+    DB_DATABASE: booking
+    DB_USERNAME: booking
+    DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    QUEUE_CONNECTION: database
+    CACHE_STORE: database
+    SESSION_DRIVER: database
+    MAIL_MAILER: log
+    APP_TIMEZONE: ${APP_TIMEZONE:-UTC}
+    LOG_CHANNEL: stderr
+    # realtime: Laravel publishes events to Reverb over the internal network
+    BROADCAST_CONNECTION: reverb
+    REVERB_APP_ID: booking
+    REVERB_APP_KEY: ${REVERB_APP_KEY:-booking-staging-key}
+    REVERB_APP_SECRET: ${REVERB_APP_SECRET:?set REVERB_APP_SECRET}
+    REVERB_HOST: reverb
+    REVERB_PORT: 8080
+    REVERB_SCHEME: http
+    REVERB_SERVER_HOST: 0.0.0.0
+    REVERB_SERVER_PORT: 8080
+  depends_on:
+    db: { condition: service_healthy }
+  volumes:
+    - uploads:/var/www/html/storage/app/public
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: booking
+      MYSQL_USER: booking
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-${DB_PASSWORD}}
+    volumes: [dbdata:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *api
+    environment:
+      <<: *api-env
+      RUN_MIGRATIONS: "true"
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+    networks: { default: { aliases: [booking-api] } }   # web's nginx proxies to this name
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost/up || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  worker:                      # sends the queued reminder / booking notifications
+    <<: *api
+    command: php artisan queue:work --sleep=1 --tries=3 --max-time=3600
+    depends_on:
+      api: { condition: service_healthy }
+
+  reverb:                      # WebSocket server; the browser reaches it through nginx at /app
+    <<: *api
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    networks: { default: { aliases: [booking-reverb] } }
+    depends_on:                  # Reverb reads the cache table, so wait until the api has migrated
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 8080) ? 0 : 1);'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  scheduler:                   # runs appointments:send-reminders every 30 minutes
+    <<: *api
+    command: php artisan schedule:work
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    image: ${IMAGE_WEB:-booking-web:local}
+    build:
+      context: ./web
+      args: { VITE_REVERB_KEY: "${REVERB_APP_KEY:-booking-staging-key}" }
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+      reverb: { condition: service_healthy }
+    ports: ["${WEB_PORT:-8080}:80"]
+
+volumes:
+  dbdata:
+  uploads:

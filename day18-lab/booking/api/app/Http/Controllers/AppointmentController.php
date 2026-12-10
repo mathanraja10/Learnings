@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\AppointmentChanged;
+use App\Events\SlotsChanged;
 use App\Http\Requests\BookAppointmentRequest;
 use App\Http\Resources\AppointmentResource;
 use App\Models\Appointment;
@@ -51,12 +53,14 @@ class AppointmentController extends Controller
                 'provider_id' => $service->provider_id,
                 'service_id'  => $service->id,
                 'status'      => 'booked',
+                'notes'       => $request->input('notes') ?: null,
                 'starts_at'   => $start,
                 'ends_at'     => $start->copy()->addMinutes($service->duration_minutes),
             ]);
         });
 
         $this->notifyBoth($appointment, 'booked');
+        $this->broadcast($appointment, 'booked', $request->user()->name, [$start]);
 
         return (new AppointmentResource($appointment->load(['service', 'customer', 'provider'])))
             ->response()->setStatusCode(201);
@@ -69,6 +73,7 @@ class AppointmentController extends Controller
         abort_unless($appointment->status === 'booked' && $appointment->starts_at->isFuture(), 422, 'This appointment can no longer be changed.');
 
         $start = Carbon::createFromFormat('Y-m-d H:i', $request->input('starts_at'));
+        $oldStart = $appointment->starts_at->copy();
 
         $this->bookSafely($appointment->service, $start, function () use ($appointment, $start) {
             $appointment->update([
@@ -79,18 +84,34 @@ class AppointmentController extends Controller
         }, $appointment->id);
 
         $this->notifyBoth($appointment, 'rescheduled');
+        $this->broadcast($appointment, 'rescheduled', $request->user()->name, [$oldStart, $start]);
 
         return new AppointmentResource($appointment->load(['service', 'customer', 'provider']));
     }
 
     // POST /appointments/{id}/cancel
-    public function cancel(Appointment $appointment)
+    public function cancel(Request $request, Appointment $appointment)
     {
         Gate::authorize('cancel', $appointment);
         abort_unless($appointment->status === 'booked', 422, 'Already cancelled.');
 
         $appointment->update(['status' => 'cancelled']);
         $this->notifyBoth($appointment, 'cancelled');
+        $this->broadcast($appointment, 'cancelled', $request->user()->name, [$appointment->starts_at]);
+
+        return new AppointmentResource($appointment->load(['service', 'customer', 'provider']));
+    }
+
+    // POST /appointments/{id}/review { rating: 1-5, review? }  — customer, after the appointment has ended
+    public function review(Request $request, Appointment $appointment)
+    {
+        abort_unless($appointment->customer_id === $request->user()->id, 403);
+        abort_unless($appointment->status === 'booked' && $appointment->ends_at->isPast(), 422, 'You can review an appointment after it has taken place.');
+        abort_if($appointment->rating !== null, 422, 'You already reviewed this appointment.');
+
+        $data = $request->validate(['rating' => ['required', 'integer', 'between:1,5'], 'review' => ['nullable', 'string', 'max:500']]);
+        $appointment->update(['rating' => $data['rating'], 'review' => $data['review'] ?? null]);
+        $this->broadcast($appointment, 'reviewed', $request->user()->name, []);
 
         return new AppointmentResource($appointment->load(['service', 'customer', 'provider']));
     }
@@ -116,5 +137,21 @@ class AppointmentController extends Controller
     {
         $a->customer->notify(new AppointmentNotification($a, $kind));
         $a->provider->notify(new AppointmentNotification($a, $kind));
+    }
+
+    /**
+     * Tell the two people involved (private) and anyone browsing that service's times (public).
+     * A broadcast problem (Reverb down) must never undo a booking that already succeeded.
+     */
+    private function broadcast(Appointment $a, string $action, string $by, array $slotTimes): void
+    {
+        try {
+            AppointmentChanged::dispatch($a, $action, $by);
+            if ($slotTimes) {
+                SlotsChanged::dispatch($a->service_id, array_map(fn ($t) => Carbon::parse($t)->toDateString(), $slotTimes));
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 }

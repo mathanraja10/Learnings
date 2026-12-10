@@ -23,6 +23,12 @@ class Service extends Model
         return $this->belongsTo(User::class, 'provider_id');
     }
 
+    // appointments that were rated; used for withAvg('reviews', 'rating')
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Appointment::class)->whereNotNull('rating');
+    }
+
     public function appointments(): HasMany
     {
         return $this->hasMany(Appointment::class);

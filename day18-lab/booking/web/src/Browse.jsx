@@ -1,19 +1,23 @@
 import { useState, useEffect } from 'react';
 import { api, fmtDateTime } from './api';
-import { DataList, ServiceChips, ServiceVisual, Pager, useDebounced } from './ui';
+import { DataList, ServiceChips, ServiceCover, Pager, useDebounced, Drawer } from './ui';
+import { Icon } from './icons';
 import { SlotPicker } from './SlotPicker';
 
-function BookingPanel({ service, onBook, onClose }) {
+// Booking lives in a slide-over so the service grid keeps its place behind it.
+function BookingDrawer({ service, onBook, onClose }) {
   const [message, setMessage] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [taken, setTaken] = useState([]);
+  const [notes, setNotes] = useState('');
 
   async function pick(slot) {
     setMessage(null);
     setTaken((t) => [...t, slot.starts_at]);            // slot disappears instantly (optimistic)
     try {
-      await onBook(service, slot);
-      setMessage({ ok: true, text: `You're booked for ${fmtDateTime(slot.starts_at)}. Find it under My appointments.` });
+      await onBook(service, slot, notes.trim());
+      setNotes('');
+      setMessage({ ok: true, text: `You're booked for ${fmtDateTime(slot.starts_at)}.` });
     } catch (err) {
       setMessage({ ok: false, text: err.errors?.starts_at?.[0] || err.message });
     } finally {
@@ -23,11 +27,29 @@ function BookingPanel({ service, onBook, onClose }) {
   }
 
   return (
-    <div className="panel reveal">
-      <div className="panel-head"><strong>Choose a time for {service.name}</strong><button className="link" onClick={onClose}>Close</button></div>
-      <SlotPicker service={service} onPick={pick} reloadKey={reloadKey} taken={taken} />
-      {message && <p className={message.ok ? 'notice ok' : 'notice bad'} role="status">{message.text}</p>}
-    </div>
+    <>
+      <header className="drawer-head">
+        <div className="drawer-cover"><ServiceCover service={service} /></div>
+        <div>
+          <h3>{service.name}</h3>
+          <p className="muted">{service.description}</p>
+          <ServiceChips service={service} />
+        </div>
+      </header>
+      <div className="drawer-body">
+        <label className="notes-field">
+          <span>Note for the provider <span className="muted">(optional)</span></span>
+          <textarea rows="2" maxLength="300" placeholder="Anything they should know before you arrive" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </label>
+        <SlotPicker service={service} onPick={pick} reloadKey={reloadKey} taken={taken} />
+      </div>
+      {message && (
+        <footer className={message.ok ? 'drawer-foot ok' : 'drawer-foot bad'}>
+          <p className={message.ok ? 'notice ok' : 'notice bad'} role="status">{message.text}</p>
+          {message.ok && <a className="btn btn-primary" href="#/appointments" onClick={onClose}>View my appointments</a>}
+        </footer>
+      )}
+    </>
   );
 }
 
@@ -35,55 +57,54 @@ export function Browse({ onBook }) {
   const [result, setResult] = useState(null);   // { data, meta } — meta comes from Laravel's paginator
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [openId, setOpenId] = useState(null);
+  const [open, setOpen] = useState(null);       // the service being booked
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const term = useDebounced(search.trim());       // wait for a pause in typing before calling the API
+  const term = useDebounced(search.trim());     // wait for a pause in typing before calling the API
 
   useEffect(() => { setPage(1); }, [term]);
 
   useEffect(() => {
-    const controller = new AbortController();      // a slow older response must not overwrite a newer one
+    const controller = new AbortController();    // a slow older response must not overwrite a newer one
     setLoading(true);
-    api(`/services?per_page=5&page=${page}&search=${encodeURIComponent(term)}`, { signal: controller.signal })
+    api(`/services?per_page=6&page=${page}&search=${encodeURIComponent(term)}`, { signal: controller.signal })
       .then((r) => { setResult(r); setError(null); setLoading(false); })
       .catch((e) => { if (e.name !== 'AbortError') { setError(e.message); setLoading(false); } });
     return () => controller.abort();
   }, [page, term]);
 
   if (error) return <p className="notice bad">{error}</p>;
-  if (!result) return <p className="muted">Loading services…</p>;
 
   return (
-    <div className={loading ? 'stack is-loading' : 'stack'}>
-      <input className="search" type="search" placeholder="Search services" aria-label="Search services" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <ServiceList services={result.data} openId={openId} setOpenId={setOpenId} onBook={onBook} term={term} />
-      <Pager meta={result.meta} busy={loading} onPage={(p) => { setOpenId(null); setPage(p); }} />
-    </div>
-  );
-}
+    <div className={loading && result ? 'stack is-loading' : 'stack'}>
+      <label className="searchbox">
+        <Icon name="search" size={18} />
+        <input className="search" type="search" placeholder="Search services" aria-label="Search services" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </label>
 
-function ServiceList({ services, openId, setOpenId, onBook, term }) {
-  return (
-    <DataList
-      items={services}
-      empty={term ? `No services match "${term}".` : 'No services are open for booking yet. Check back soon.'}
-      renderItem={(s) => (
-        <article className={`svc ${openId === s.id ? 'open' : ''}`}>
-          <div className="svc-row">
-            <ServiceVisual service={s} />
-            <div className="svc-main">
-              <h3>{s.name}</h3>
-              {s.description && <p className="muted">{s.description}</p>}
-              <ServiceChips service={s} />
-            </div>
-            <button className={openId === s.id ? 'btn' : 'btn btn-primary'} onClick={() => setOpenId(openId === s.id ? null : s.id)}>
-              {openId === s.id ? 'Hide times' : 'Book'}
-            </button>
-          </div>
-          {openId === s.id && <BookingPanel service={s} onBook={onBook} onClose={() => setOpenId(null)} />}
-        </article>
+      {!result ? (
+        <div className="svc-grid" aria-busy="true" aria-label="Loading services"><div className="skeleton tall" /><div className="skeleton tall" /><div className="skeleton tall" /></div>
+      ) : (
+        <>
+          <DataList grid items={result.data} empty={term ? `No services match "${term}".` : 'No services are open for booking yet. Check back soon.'}
+            renderItem={(s) => (
+              <article className="svc svc-card">
+                <ServiceCover service={s} />
+                <div className="svc-card-body">
+                  <h3>{s.name}</h3>
+                  {s.description && <p className="muted clamp">{s.description}</p>}
+                  <ServiceChips service={s} />
+                  <button className="btn btn-primary" onClick={() => setOpen(s)}>Book</button>
+                </div>
+              </article>
+            )} />
+          <Pager meta={result.meta} busy={loading} onPage={(p) => setPage(p)} />
+        </>
       )}
-    />
+
+      <Drawer open={!!open} onClose={() => setOpen(null)} title={open ? `Book ${open.name}` : ''}>
+        {open && <BookingDrawer service={open} onBook={onBook} onClose={() => setOpen(null)} />}
+      </Drawer>
+    </div>
   );
 }

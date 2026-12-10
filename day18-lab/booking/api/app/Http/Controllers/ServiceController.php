@@ -16,7 +16,7 @@ class ServiceController extends Controller
     // Public catalogue. Providers can pass ?mine=1 (with token) to see their own incl. inactive.
     public function index(Request $request)
     {
-        $query = Service::with('provider')->orderBy('name')
+        $query = Service::with('provider')->withAvg('reviews', 'rating')->withCount('reviews')->orderBy('name')
             ->when($request->query('search'), fn ($q, $term) => $q->where('name', 'like', '%'.addcslashes($term, '%_\\').'%'));
 
         if ($request->boolean('mine') && ($user = $request->user('sanctum'))) {
@@ -33,7 +33,7 @@ class ServiceController extends Controller
 
     public function show(Service $service)
     {
-        return new ServiceResource($service->load('provider'));
+        return new ServiceResource($service->loadAvg('reviews', 'rating')->loadCount('reviews')->load('provider'));
     }
 
     public function store(StoreServiceRequest $request)
